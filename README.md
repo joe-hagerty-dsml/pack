@@ -13,10 +13,9 @@ needs three things, kept separate: a **topology** that makes a tag
 interpretable, **physics** that says what a healthy system should be doing,
 and **statistics on the residual** between the two.
 
-> **Status: v0.1, foundation layer.** Topology, the telemetry contract and the
-> physics are built and tested. Signal processing, state estimation, the ML
-> diagnostics and the monitoring KPIs are in progress — see
-> [the roadmap](docs/ROADMAP.md).
+> **Status: v0.2.** Topology, telemetry, physics, the equipment database, the
+> fault-injecting simulator and the dispatch coupling are built and tested.
+> Signal processing, state estimation and the ML diagnostics are next.
 
 ## What is here
 
@@ -28,6 +27,9 @@ and **statistics on the residual** between the two.
 | `pack.physics.ecm` | Thevenin equivalent circuit with dynamic hysteresis, and pulse identification that says what a coarse archive can actually measure |
 | `pack.physics.thermal` | Bernardi heat generation split into irreversible and reversible, lumped thermal node, cooling-conductance estimation from operating data |
 | `pack.physics.degradation` | Calendar and cycle fade, combined in the damage domain, with an identifiability check on the split |
+| `pack.equipment` | Power conversion systems parameterized as Sandia/CEC inverters — same model and coefficient names SAM and pvlib consume, with a loader for the real CEC database and a fitter for vendor curves |
+| `pack.simulate` | Cell-by-cell site simulator with nine injectable fault modes, manufacturing spread, coolant gradients and a full measurement chain |
+| `pack.dispatch` | Degradation cost derived from physics rather than assumed, feeding `arb`'s optimizer in a closed loop |
 
 ## Four results the library is built around
 
@@ -63,6 +65,53 @@ point on the ridge. `fit()` detects this and reports the total without
 inventing a split. Supply a temperature history and the differing activation
 energies separate them: condition number drops to ~280 and both rate constants
 recover to within 0.05%.
+
+## Two more results
+
+**A converter sized by its datasheet loses 7 points on regulation duty.** The
+Sandia model makes self-consumption explicit, and at a few percent of rated
+power that fixed loss dominates: a 3.6 MW PCS on a 1.85 MW regulation duty
+runs at 84.0% energy-weighted efficiency against 91.0% for a correctly sized
+2 MW unit. Neither number appears on a datasheet, which quotes peak.
+
+**Auxiliary load costs more round-trip efficiency than people budget for.**
+Simulated over a closed 1.5 MWh cycle on a 3.7 MWh LFP enclosure at 28 °C:
+**87.2% AC-to-AC excluding auxiliary — the figure vendors quote — against
+80.5% including it.** Thermal management runs whether or not the battery
+cycles, so the penalty is worst on exactly the shallow duty that regulation
+markets pay for.
+
+## Closing the loop with dispatch
+
+A dispatch optimizer assumes a nameplate battery and a flat degradation
+charge. A monitoring platform measures a battery that is three years old and
+ageing at a rate that depends on the decisions the optimizer is making. Each
+solves its half correctly and the pair is wrong.
+
+```python
+from pack.dispatch import closed_loop_dispatch
+result = closed_loop_dispatch(prices, sku, model, state_of_health=0.88,
+                              round_trip_efficiency=0.872, temperature_c=30)
+print(result.summary())
+```
+
+```
+converged in 8 iterations: cycle cost 4.92 USD/MWh,
+revenue 10,567 USD on 204.4 MWh discharged
+```
+
+Against the same optimizer with degradation ignored — 286.6 MWh and $11,740 —
+pricing it from physics cuts throughput by 29%. The forgone revenue was being
+paid for with asset life.
+
+One result worth stating because it is counterintuitive and keeps being got
+wrong: **heat raises the total cost of ageing but lowers the avoidable
+share.** At 40 °C calendar fade is 73% of the damage against 31% at 10 °C, and
+calendar damage accrues whether or not the asset cycles. So the marginal cost
+of a cycle *falls* with temperature — 2.79 USD/MWh at 40 °C against 3.99 at
+10 °C — even as total degradation nearly doubles. Charging the full figure as
+a marginal cost under-dispatches the asset, and `DegradationPricing` reports
+both numbers so the distinction cannot be lost.
 
 ## Install
 

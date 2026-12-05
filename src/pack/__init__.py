@@ -10,10 +10,15 @@ the two.
 =============================  ==================================================
 :mod:`pack.sku`                battery products and their series-parallel structure
 :mod:`pack.telemetry`          the signal contract: units, quality, deadbands
+:mod:`pack.equipment`          a component database in the style of SAM's CEC libraries
 :mod:`pack.physics`            open-circuit voltage, equivalent circuit, thermal, ageing
+:mod:`pack.simulate`           a site simulator with injectable faults
+:mod:`pack.dispatch`           coupling asset health to how the asset is dispatched
 =============================  ==================================================
 """
 
+from pack.equipment import EquipmentDatabase, SandiaPCS, default_database
+from pack.simulate import Fault, FaultKind, SimulationResult, SiteSimulator
 from pack.sku import BatterySKU, CellSpec, Chemistry, Topology, get_sku, list_skus
 from pack.telemetry import PointName, Quality, Signal, TelemetryFrame, signal
 
@@ -30,4 +35,11 @@ __all__ = [
     "Quality",
     "Signal",
     "signal",
+    "SandiaPCS",
+    "EquipmentDatabase",
+    "default_database",
+    "SiteSimulator",
+    "SimulationResult",
+    "Fault",
+    "FaultKind",
 ]
