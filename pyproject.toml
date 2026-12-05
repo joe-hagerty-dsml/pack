@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pack"
+version = "0.1.0"
+description = "Performance monitoring and predictive maintenance for grid-scale battery energy storage"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Joseph Hagerty", email = "joe.hagerty.dsml@gmail.com" }]
+keywords = ["BESS", "battery", "SCADA", "predictive maintenance", "state of health", "degradation"]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+# Probabilistic scoring, state-space filtering and tail estimation.
+filt = ["filt @ git+https://github.com/joe-hagerty-dsml/filt.git"]
+# Fleet maps.
+viz = ["plat @ git+https://github.com/joe-hagerty-dsml/plat.git"]
+docs = ["matplotlib>=3.8"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "matplotlib>=3.8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pack"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pack"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
