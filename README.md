@@ -89,9 +89,20 @@ ageing at a rate that depends on the decisions the optimizer is making. Each
 solves its half correctly and the pair is wrong.
 
 ```python
-from pack.dispatch import closed_loop_dispatch
-result = closed_loop_dispatch(prices, sku, model, state_of_health=0.88,
-                              round_trip_efficiency=0.872, temperature_c=30)
+import numpy as np
+from pack import get_sku
+from pack.physics import DegradationModel
+from pack.dispatch import closed_loop_dispatch          # needs pack[dispatch]
+
+rng = np.random.default_rng(0)
+h = np.arange(24 * 30)
+prices = 35 + 30 * np.sin(2 * np.pi * (h % 24 - 8) / 24) + rng.normal(0, 9, h.size)
+prices += (rng.random(h.size) < 0.004) * rng.exponential(500, h.size)
+
+result = closed_loop_dispatch(
+    prices, get_sku("generic_lfp_20ft"), DegradationModel(),
+    state_of_health=0.88, round_trip_efficiency=0.872, temperature_c=30,
+)
 print(result.summary())
 ```
 
