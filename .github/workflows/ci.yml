@@ -1,0 +1,124 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # The physics must install and test on numpy and scipy alone. The suite
+  # libraries are optional extras, and a dependency on them leaking into the
+  # core would not show up in a job that always installs everything.
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check src tests docs/figures
+      - name: Format check
+        run: ruff format --check src tests docs/figures
+      - name: Test
+        run: pytest -q
+      # Not merely "it passed": without the extra these tests must *skip*, and
+      # a pass here would mean arb arrived as a transitive dependency.
+      - name: The dispatch coupling is genuinely optional
+        run: |
+          pytest -q tests/test_dispatch.py | tee dispatch.log
+          grep -q skipped dispatch.log \
+            || (echo "::error::test_dispatch.py did not skip without the dispatch extra"; exit 1)
+
+  # Installing from the built wheel rather than the source tree, because the
+  # two differ: a missing package-data entry or a direct reference hatchling
+  # refuses is invisible to an editable install and fatal to a real one.
+  wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and install the wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          pip install dist/*.whl
+      # From a directory with no source tree in it, so the import cannot
+      # accidentally resolve to ./src.
+      - name: The bundled equipment library ships with it
+        run: |
+          cd "$(mktemp -d)"
+          python -c "from pack.equipment import default_database as d; n = len(d().pcs); assert n >= 6, n; print(n, 'converters loaded from the installed package')"
+          python -c "from pack.sku import CATALOG; assert len(CATALOG) >= 5, CATALOG; print(len(CATALOG), 'SKUs')"
+
+  # The dispatch extra pulls arb and nodal from git, which is slower and can
+  # fail for reasons unrelated to this repository - so it runs as its own job
+  # and the core test matrix does not wait on it.
+  suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install with the dispatch extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,dispatch]"
+      - name: Test, dispatch coupling included
+        run: pytest -q
+
+  figures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,docs]"
+      # Regenerating proves the figure script still runs against the current
+      # API; the diff check proves the committed SVGs match it, so a figure
+      # cannot drift from the behavior it illustrates. Element ids are
+      # deterministic via a fixed hash salt and a suppressed Date metadata
+      # field, so an unchanged figure is byte-identical.
+      - name: Figures are reproducible
+        run: |
+          python docs/figures/make_figures.py
+          git diff --exit-code --stat -- docs/figures \
+            || (echo "::error::committed figures are stale; rerun docs/figures/make_figures.py"; exit 1)
+
+  notebooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,docs,dispatch]" nbclient ipykernel
+      # Without --inplace, jupyter execute runs the notebook and discards the
+      # outputs, which is what is wanted here: the committed notebooks stay
+      # output-free and the job fails if any cell raises.
+      - name: Notebooks execute top to bottom
+        env:
+          MPLBACKEND: Agg
+        run: |
+          for nb in examples/notebooks/*.ipynb; do
+            echo "::group::$nb"
+            jupyter execute "$nb"
+            echo "::endgroup::"
+          done

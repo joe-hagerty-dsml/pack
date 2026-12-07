@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "pack: performance monitoring and predictive maintenance for grid-scale battery energy storage"
+abstract: "Physics-first monitoring for battery energy storage: topology-aware telemetry, open-circuit voltage and equivalent-circuit models, Bernardi thermal generation, calendar and cycle degradation, a Sandia/CEC power-conversion database, a fault-injecting site simulator, and degradation-aware dispatch."
+authors:
+  - family-names: Hagerty
+    given-names: Joseph
+repository-code: "https://github.com/joe-hagerty-dsml/pack"
+url: "https://github.com/joe-hagerty-dsml/pack"
+license: MIT
+version: 0.1.0
+keywords:
+  - battery energy storage
+  - predictive maintenance
+  - SCADA
+  - state of health
+  - degradation
+  - electrochemistry
