@@ -169,6 +169,24 @@ def test_sampling_limitation_is_flagged():
     assert "sampling-limited" in r.summary()
 
 
+def test_a_flat_tail_at_coarse_cadence_is_still_sampling_limited():
+    """The case that is easiest to report backwards.
+
+    By two seconds the relaxation has finished between samples, so there is no
+    tail left to fit and the exponential branch never runs. That is the *most*
+    contaminated reading of all - the voltage jump now contains the whole RC
+    response - and it must not come back looking like a clean ohmic
+    measurement. The sum still survives, which is the whole point of trending
+    it.
+    """
+    t, v, i = pulse(2.0)
+    r = identify_from_pulse(t, v, i, ocv=lfp_ocv(), capacity_ah=280.0, soc0=0.5)
+    assert np.isnan(r.tau1_s), "no tail should have been fitted at this cadence"
+    assert r.r0_is_sampling_limited
+    assert r.r0_ohm / params().r0_ohm > 1.4, "r0 has absorbed the charge-transfer branch"
+    assert r.r_total_ohm == pytest.approx(params().r0_ohm + params().r1_ohm, rel=0.02)
+
+
 def test_removing_the_ocv_trajectory_fixes_the_time_constant():
     """Without it the exponential fit absorbs the discharge drift and reports
     a time constant several times too long."""

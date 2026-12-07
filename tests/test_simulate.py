@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from pack.simulate import Fault, FaultKind, Instrumentation, SiteSimulator
-from pack.telemetry import Quality
+from pack.telemetry import PointName, Quality
 
 
 def profile(days=1, dt_min=1):
@@ -75,6 +75,67 @@ def test_a_closed_window_gives_a_plausible_round_trip():
     r = s.run(power, dt_s=60.0, ambient_c=28.0, soc0=0.5)
     rte = r.round_trip_efficiency(tolerance=0.05)
     assert 0.70 < rte < 0.92, f"got {rte}"
+
+
+def _closed_cycle_efficiency(discharge_w, discharge_h, window_h, ambient_c=28.0):
+    """Bisect for the charge power that closes the window, then report both
+    round-trip figures: with the auxiliary load inside, and without.
+
+    Bisection rather than a hand-tuned number because the charge power that
+    closes a window is a function of the losses being measured, so it cannot
+    be written down in advance.
+    """
+    s = sim()
+    hours = np.arange(int(window_h * 60)) / 60.0
+    charge_h = 1.5 * discharge_h
+
+    def duty(charge_w):
+        return np.where(
+            hours < discharge_h,
+            discharge_w,
+            np.where(
+                (hours > discharge_h + 1) & (hours < discharge_h + 1 + charge_h), -charge_w, 0.0
+            ),
+        )
+
+    # Eleven halvings of a 750 kW bracket leaves under a kilowatt of
+    # uncertainty, which over a three-hour charge is a fraction of a percent
+    # of throughput - well inside the tolerance round_trip_efficiency applies.
+    lo, hi = 0.2 * discharge_w, 1.2 * discharge_w
+    for _ in range(11):
+        mid = 0.5 * (lo + hi)
+        drift = s.run(duty(mid), dt_s=60.0, ambient_c=ambient_c, soc0=0.5).stored_energy_change_wh()
+        lo, hi = (mid, hi) if drift < 0 else (lo, mid)
+
+    r = s.run(duty(0.5 * (lo + hi)), dt_s=60.0, ambient_c=ambient_c, soc0=0.5)
+    dt = 60.0
+    out = float(np.sum(np.maximum(r.ac_power_w, 0.0))) * dt / 3600.0
+    into = float(np.sum(np.maximum(-r.ac_power_w, 0.0))) * dt / 3600.0
+    inventory = r.stored_energy_change_wh()
+    including = r.round_trip_efficiency()
+    assert not np.isnan(including), "the bisection should have closed the window"
+    return out / (into - inventory), including
+
+
+def test_the_auxiliary_penalty_is_set_by_the_duty_not_the_hardware():
+    """The number quoted in the README and in theory section 5.1.
+
+    Thermal management runs whether or not the battery cycles, so the same
+    enclosure loses a couple of points on a tight cycle and many more on a
+    shallow one spread over a day. The excluding-auxiliary figure - which is
+    what a datasheet quotes - barely distinguishes the two.
+    """
+    tight_excl, tight_incl = _closed_cycle_efficiency(750e3, 2.0, 8)
+    slow_excl, slow_incl = _closed_cycle_efficiency(750e3, 2.0, 24)
+    shallow_excl, shallow_incl = _closed_cycle_efficiency(185e3, 2.0, 24)
+
+    assert tight_excl == pytest.approx(slow_excl, abs=0.005), (
+        "the excluding-auxiliary figure should barely move between the two"
+    )
+    assert tight_excl - tight_incl < 0.03
+    assert 0.05 < slow_excl - slow_incl < 0.09
+    assert shallow_excl - shallow_incl > 0.12, "the shallow duty should be far worse"
+    assert shallow_incl < slow_incl < tight_incl
 
 
 def test_auxiliary_load_is_a_material_share_of_losses():
@@ -256,3 +317,65 @@ def test_telemetry_samples_one_cell_per_module():
     n_voltage = r.telemetry.select("cell_voltage").n_channels
     assert n_voltage == s.sku.topology.total_modules
     assert n_voltage < r.n_cells
+
+
+def test_the_tag_names_the_cell_that_is_actually_instrumented():
+    """The tag has to say which cell it is, not which sample it was.
+
+    Numbering the channels by sample ordinal produces tags like
+    ``RACK02.MOD03.CELL021`` for what is in fact cell 0 of that module, and
+    anyone injecting a fault at the cell the tag names is then watching a
+    different cell entirely.
+    """
+    s = sim()
+    r = s.run(profile(), dt_s=60.0, soc0=0.5)
+    for channel in r.telemetry.select("cell_voltage").channels:
+        assert PointName.parse(channel).cell == 0
+
+    tag = "SITE.ENC01.RACK02.MOD03.CELL000.cell_voltage"
+    assert tag in r.telemetry.channels
+    offset = 0.02
+    faulted = s.run(
+        profile(),
+        dt_s=60.0,
+        soc0=0.5,
+        faults=[
+            Fault(
+                kind=FaultKind.VOLTAGE_SENSE_OFFSET,
+                onset_s=0.0,
+                severity=offset,
+                rack=2,
+                module=3,
+                cell=0,
+            )
+        ],
+    )
+    # nan-aware: comms dropouts punch holes in both series.
+    moved = faulted.telemetry[tag] - r.telemetry[tag]
+    assert np.nanmedian(moved) == pytest.approx(offset, abs=2e-3)
+
+
+def test_a_fault_on_an_uninstrumented_cell_does_not_reach_telemetry():
+    """A real limit on what any monitoring system can do, and the reason the
+    sampling is modeled at all. One cell in fifty-two is measured, so a fault
+    on one of the other fifty-one is present in the plant and absent from the
+    archive until it is bad enough to move the rack."""
+    s = sim()
+    base = s.run(profile(), dt_s=60.0, soc0=0.5)
+    faulted = s.run(
+        profile(),
+        dt_s=60.0,
+        soc0=0.5,
+        faults=[
+            Fault(
+                kind=FaultKind.VOLTAGE_SENSE_OFFSET,
+                onset_s=0.0,
+                severity=0.05,
+                rack=2,
+                module=3,
+                cell=7,
+            )
+        ],
+    )
+    tag = "SITE.ENC01.RACK02.MOD03.CELL000.cell_voltage"
+    assert np.allclose(faulted.telemetry[tag], base.telemetry[tag], equal_nan=True)

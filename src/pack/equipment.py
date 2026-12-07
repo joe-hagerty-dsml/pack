@@ -289,20 +289,39 @@ class SandiaPCS:
         return pac * np.clip(1.0 - loss, 0.0, 1.0)
 
     def efficiency_curve(
-        self, fractions: np.ndarray | None = None, dc_voltage_v: float | None = None
+        self,
+        fractions: np.ndarray | None = None,
+        dc_voltage_v: float | None = None,
+        *,
+        of: str = "ac",
     ) -> dict[str, np.ndarray]:
         """Efficiency against load fraction, which is how a PCS is specified.
 
-        The CEC weighted efficiency is a fixed weighting of the 10, 20, 30,
-        50, 75 and 100% points, and it exists precisely because the peak
-        figure on a datasheet is unrepresentative of operation.
+        Parameters
+        ----------
+        of:
+            Whether ``fractions`` are of the **AC** rating (``"ac"``, the
+            default) or the DC rating (``"dc"``). The distinction is small
+            and not negligible, and it is the one the CEC protocol cares
+            about: the protocol specifies its test points as percentages of
+            rated AC output, so a curve evaluated at fractions of ``pdco_w``
+            samples the converter slightly above each nominal point and
+            reports a weighted efficiency a few hundredths of a point off.
+            ``"ac"`` inverts the model exactly through :meth:`dc_from_ac` to
+            land on the specified points.
         """
         frac = (
             np.array([0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0])
             if fractions is None
             else np.asarray(fractions, dtype=float)
         )
-        pdc = frac * self.pdco_w
+        if of == "ac":
+            pac_target = frac * self.paco_w
+            pdc = np.asarray(self.dc_from_ac(pac_target, dc_voltage_v), dtype=float)
+        elif of == "dc":
+            pdc = frac * self.pdco_w
+        else:
+            raise ValueError(f"of must be 'ac' or 'dc', got {of!r}")
         pac = self.ac_from_dc(pdc, dc_voltage_v)
         with np.errstate(divide="ignore", invalid="ignore"):
             eff = np.where(pdc > 0, pac / pdc, 0.0)
@@ -310,12 +329,12 @@ class SandiaPCS:
 
     def cec_weighted_efficiency(self, dc_voltage_v: float | None = None) -> float:
         """The CEC weighted efficiency: 0.04/0.05/0.12/0.21/0.53/0.05 at
-        10/20/30/50/75/100% of rated power.
+        10/20/30/50/75/100% of rated **AC** power.
 
         This is the number a project should be contracted on, not the peak.
         """
         weights = {0.10: 0.04, 0.20: 0.05, 0.30: 0.12, 0.50: 0.21, 0.75: 0.53, 1.00: 0.05}
-        curve = self.efficiency_curve(np.array(list(weights)), dc_voltage_v)
+        curve = self.efficiency_curve(np.array(list(weights)), dc_voltage_v, of="ac")
         return float(np.sum(curve["efficiency"] * np.array(list(weights.values()))))
 
     def describe(self) -> str:
@@ -445,6 +464,8 @@ class EquipmentDatabase:
     """
 
     pcs: dict[str, SandiaPCS] = field(default_factory=dict)
+    rejected_on_load: int = 0
+    """Entries dropped by :meth:`from_cec_csv` for failing validation."""
 
     # -- construction ---------------------------------------------------
     @classmethod
@@ -532,12 +553,7 @@ class EquipmentDatabase:
 
         if not entries:
             raise ValueError(f"no usable inverter entries were parsed from {path}")
-        db = cls(pcs=entries)
-        db.rejected_on_load = rejected
-        return db
-
-    rejected_on_load: int = 0
-    """Entries dropped by :meth:`from_cec_csv` for failing validation."""
+        return cls(pcs=entries, rejected_on_load=rejected)
 
     # -- query ----------------------------------------------------------
     def __len__(self) -> int:
@@ -573,7 +589,10 @@ class EquipmentDatabase:
         return sorted(out, key=lambda p: -p.cec_weighted_efficiency())
 
     def energy_weighted_efficiency(
-        self, name: str, ac_power_w: np.ndarray, dc_voltage_v: np.ndarray | float | None = None
+        self,
+        pcs: str | SandiaPCS,
+        ac_power_w: np.ndarray,
+        dc_voltage_v: np.ndarray | float | None = None,
     ) -> float:
         """Efficiency over a duty profile, weighted by energy rather than time.
 
@@ -586,10 +605,14 @@ class EquipmentDatabase:
 
         Energy weighting, not time weighting: hours spent near zero move
         almost no energy and should not pull the average.
+
+        ``pcs`` is a library key or a :class:`SandiaPCS` directly. Taking the
+        object matters for a library loaded from JSON, where the dict key is
+        not required to equal the entry's own ``name``.
         """
-        pcs = self.get(name)
+        entry = pcs if isinstance(pcs, SandiaPCS) else self.get(pcs)
         pac = np.abs(np.asarray(ac_power_w, dtype=float))
-        dc = pcs.dc_from_ac(pac, dc_voltage_v)
+        dc = entry.dc_from_ac(pac, dc_voltage_v)
         delivered = float(np.sum(pac))
         drawn = float(np.sum(dc))
         return delivered / drawn if drawn > 0 else 0.0
@@ -632,7 +655,7 @@ class EquipmentDatabase:
 
         if duty_profile_w is not None:
             profile = np.asarray(duty_profile_w, dtype=float)
-            return max(candidates, key=lambda p: self.energy_weighted_efficiency(p.name, profile))
+            return max(candidates, key=lambda p: self.energy_weighted_efficiency(p, profile))
 
         def efficiency_at_duty(p: SandiaPCS) -> float:
             dc = float(p.dc_from_ac(required_kw * 1e3))

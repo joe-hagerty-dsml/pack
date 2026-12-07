@@ -38,15 +38,37 @@ def test_degradation_costs_more_when_hot():
     assert hot.usd_per_mwh > cool.usd_per_mwh
 
 
-def test_heat_raises_total_cost_but_lowers_the_avoidable_share():
-    """Counterintuitive and correct: at high temperature calendar ageing
-    dominates, and calendar damage happens whether or not you cycle. Heat
-    makes the asset degrade faster *and* makes a marginal cycle relatively
-    cheaper, because the damage is occurring anyway."""
+def test_marginal_cost_already_excludes_calendar_fade():
+    """The marginal cost is a derivative with respect to throughput, and
+    calendar damage does not move with throughput - so it drops out of the
+    derivative on its own.
+
+    Discounting it again by ``1 - calendar_share`` removes it twice. That
+    bug was in this module, it made the marginal cost *fall* with
+    temperature, and the resulting claim - that heat makes cycling cheaper -
+    was reported as a finding before it was caught.
+    """
+    p = marginal_degradation_cost(MODEL, SKU, temperature_c=35.0)
+    assert p.avoidable_usd_per_mwh == pytest.approx(p.usd_per_mwh)
+
+
+def test_heat_raises_both_the_damage_and_the_marginal_cost():
+    """Cycle fade is itself Arrhenius, so a cycle run hot costs more. The
+    calendar *share* rises too, but that is a diagnostic about where the
+    life is going, not a discount on the cycle."""
     cool = marginal_degradation_cost(MODEL, SKU, temperature_c=10.0)
     hot = marginal_degradation_cost(MODEL, SKU, temperature_c=40.0)
     assert hot.calendar_share > cool.calendar_share
-    assert hot.avoidable_usd_per_mwh < cool.avoidable_usd_per_mwh
+    assert hot.usd_per_mwh > cool.usd_per_mwh
+
+
+def test_fully_allocated_always_exceeds_marginal():
+    """Square-root fade is concave in throughput, so the average cost over a
+    horizon is always above the marginal cost at the end of it. Charging the
+    average against a marginal decision under-dispatches the asset."""
+    for temperature in (10.0, 25.0, 40.0):
+        p = marginal_degradation_cost(MODEL, SKU, temperature_c=temperature)
+        assert p.fully_allocated_usd_per_mwh > 2.0 * p.usd_per_mwh
 
 
 def test_deeper_cycles_cost_more():

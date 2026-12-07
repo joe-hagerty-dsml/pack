@@ -59,11 +59,15 @@ from enum import StrEnum
 import numpy as np
 
 from pack.equipment import SandiaPCS, default_database
-from pack.physics.degradation import DegradationModel
+from pack.physics.degradation import GAS_CONSTANT, DegradationModel
 from pack.physics.ecm import ECMParameters
 from pack.physics.ocv import OCVCurve, ocv_for
+from pack.physics.thermal import bernardi_heat
 from pack.sku import BatterySKU, get_sku
 from pack.telemetry import Quality, TelemetryFrame
+
+_REFERENCE_T_K = 298.15
+"""25 C, the reference condition the degradation coefficients are quoted at."""
 
 __all__ = [
     "FaultKind",
@@ -224,6 +228,49 @@ class Instrumentation:
     comms_dropout_rate: float = 0.0005
     """Probability per sample that a rack's whole telemetry block is lost."""
     dropout_mean_duration_s: float = 120.0
+
+
+def _deadband_report(
+    values: np.ndarray, time_s: np.ndarray, deadband: float, max_interval_s: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Replay a signal the way a historian with a deadband archives it.
+
+    A point is written when it has moved ``deadband`` from the last written
+    value, or when ``max_interval_s`` has elapsed since the last write.
+    Between writes the archive holds the previous value - which is why a
+    zero-order hold is the correct reconstruction and interpolation invents
+    ramps the deadband has already ruled out. See
+    :meth:`pack.telemetry.TelemetryFrame.resample`.
+
+    Non-finite samples always write, so a dropout is not hidden behind a held
+    value.
+
+    Returns ``(reported, held)``: the archived series, and a mask of the
+    samples that are a held value rather than a fresh measurement.
+    """
+    n = values.size
+    held = np.zeros(n, dtype=bool)
+    if deadband <= 0 or n == 0:
+        return values, held
+
+    out = np.empty(n)
+    last = values[0]
+    last_t = time_s[0]
+    out[0] = last
+    for i in range(1, n):
+        v = values[i]
+        fresh = (
+            not np.isfinite(v)
+            or not np.isfinite(last)
+            or abs(v - last) >= deadband
+            or (time_s[i] - last_t) >= max_interval_s
+        )
+        if fresh:
+            last, last_t = v, time_s[i]
+        else:
+            held[i] = True
+        out[i] = last
+    return out, held
 
 
 @dataclass
@@ -509,6 +556,11 @@ class SiteSimulator:
         temp = amb[0] + np.zeros(nc)
         hyst = np.zeros(nc)
         throughput_ah = np.zeros(nc)
+        # Arrhenius-weighted elapsed time, in days at the reference
+        # temperature. Prior age is seeded at the reference condition because
+        # the temperature history before the window is not known; pass
+        # ``age_days0=0`` and simulate the history if that matters.
+        calendar_equiv_days = np.full(nc, max(age_days0, 0.0))
         conductance = self._conductance.copy()
         sense_offset = np.zeros(nc)
         temp_sensor_bias = np.zeros(nc)
@@ -607,7 +659,9 @@ class SiteSimulator:
                 total_i = p_dc / stack_v_nominal
             else:  # pragma: no cover - guarded by OCV being strictly positive
                 total_i = 0.0
-            rack_i = total_i * share * self._n_racks / max(self._n_racks, 1)
+            # ``share`` already sums to one, so this splits the site current
+            # between the racks and nothing further is needed.
+            rack_i = total_i * share
             rack_i_hist[k] = rack_i
             cell_i = np.repeat(rack_i, self._cells_per_rack) / max(parallel, 1)
 
@@ -626,27 +680,41 @@ class SiteSimulator:
             res_hist[k] = effective_res
 
             # ---- thermal ------------------------------------------------
-            overpotential = np.abs(cell_i * effective_res)
-            dudt = self.ocv.dudt(soc)
-            q = np.abs(cell_i * overpotential) - cell_i * (temp + 273.15) * dudt
+            # Signed overpotential, so the irreversible term comes out
+            # positive in both directions and the reversible one keeps the
+            # sign that makes a cell cool on slow charge. Deferring to
+            # bernardi_heat rather than restating it here keeps the one
+            # published energy balance in the package in one place.
+            overpotential = cell_i * effective_res
+            heat = bernardi_heat(cell_i, overpotential, temp, self.ocv.dudt(soc))
+            q = heat["total_w"]
             ua = conductance * cond_mult
             equilibrium = amb[k] + q / ua
             temp = equilibrium + (temp - equilibrium) * np.exp(-dt_s * ua / thermal_cap)
             t_hist[k] = temp
 
             # ---- ageing --------------------------------------------------
+            #
+            # Both damage terms accumulate; neither is recomputed from the
+            # conditions of the moment. For throughput that is obvious. For
+            # calendar fade it is the whole point: the law is
+            # Q = k A(T) sqrt(t), so the quantity linear in time is
+            # Q^2 ~ A(T)^2 t, and integrating A(T)^2 dt is what makes the
+            # fade depend on the temperature *history*. Evaluating
+            # A(instantaneous T) against total elapsed days instead applies
+            # today's weather to the whole life of the asset, and lets
+            # capacity *rise* again when the pack cools - which is not
+            # something batteries do, and which shows up as a diurnal
+            # sawtooth in any state-of-health estimator scored against this.
             throughput_ah += np.abs(cell_i) * dt_s / 3600.0
+            arrhenius = np.exp(
+                -self.degradation.calendar_activation_j_per_mol
+                / GAS_CONSTANT
+                * (1.0 / (temp + 273.15) - 1.0 / _REFERENCE_T_K)
+            )
+            calendar_equiv_days += arrhenius**2 * dt_s / 86400.0
             if k % max(1, int(3600.0 / dt_s)) == 0 or k == n - 1:
-                days = age_days0 + now / 86400.0
-                cal = (
-                    self.degradation.k_calendar
-                    * np.sqrt(max(days, 0.0))
-                    * np.exp(
-                        -self.degradation.calendar_activation_j_per_mol
-                        / 8.314462618
-                        * (1.0 / (temp + 273.15) - 1.0 / 298.15)
-                    )
-                )
+                cal = self.degradation.k_calendar * np.sqrt(calendar_equiv_days)
                 cyc = self.degradation.k_cycle * np.sqrt(throughput_ah)
                 fade = np.sqrt(cal**2 + cyc**2)
                 capacity = self._capacity0 * np.clip(1.0 - fade, 0.05, 1.0)
@@ -672,7 +740,12 @@ class SiteSimulator:
             t_hist,
             soc_hist,
             rack_i_hist,
-            p_ac,
+            # The *delivered* power, not the requested setpoint. A BMS limit
+            # curtails silently, and telemetry carrying the setpoint reports
+            # energy that never moved - which makes every efficiency and
+            # availability figure derived from the frame disagree with the
+            # ground truth beside it.
+            p_ac_actual,
             aux_hist,
             amb,
             sense_offset,
@@ -725,27 +798,39 @@ class SiteSimulator:
         topo = self.sku.topology
         n = time_s.size
 
+        # The first cell of each module. Which cell is instrumented matters:
+        # a fault on any of the other 51 is invisible in telemetry, and the
+        # tag has to say which cell it is rather than which sample it was.
         sampled = np.arange(0, self._n_cells, topo.cells_per_module)
         channels: list[str] = []
         columns: list[np.ndarray] = []
         quality: list[np.ndarray] = []
 
-        for j, ci in enumerate(sampled):
+        for ci in sampled:
             rack = int(self._rack_of_cell[ci])
             module = int((ci // topo.cells_per_module) % topo.modules_per_rack)
+            cell_in_module = int(ci % topo.cells_per_module)
             vv = v[:, ci] + sense_offset[ci]
             vv = vv + rng.normal(0.0, inst.voltage_noise_v, n)
             vv = np.round(vv / inst.voltage_lsb_v) * inst.voltage_lsb_v
-            channels.append(f"SITE.ENC01.RACK{rack:02d}.MOD{module:02d}.CELL{j:03d}.cell_voltage")
+            vv, v_held = _deadband_report(
+                vv, time_s, inst.voltage_deadband_v, inst.max_report_interval_s
+            )
+            channels.append(
+                f"SITE.ENC01.RACK{rack:02d}.MOD{module:02d}.CELL{cell_in_module:03d}.cell_voltage"
+            )
             columns.append(vv)
-            quality.append(np.zeros(n, dtype=np.int64))
+            quality.append(np.where(v_held, int(Quality.STALE), 0).astype(np.int64))
 
             tt = np.where(temp_frozen[ci], frozen_value[ci], t[:, ci]) + temp_bias[ci]
             tt = tt + rng.normal(0.0, inst.temperature_noise_c, n)
             tt = np.round(tt / inst.temperature_lsb_c) * inst.temperature_lsb_c
+            tt, t_held = _deadband_report(
+                tt, time_s, inst.temperature_deadband_c, inst.max_report_interval_s
+            )
             channels.append(f"SITE.ENC01.RACK{rack:02d}.MOD{module:02d}.module_temperature")
             columns.append(tt)
-            q = np.zeros(n, dtype=np.int64)
+            q = np.where(t_held, int(Quality.STALE), 0).astype(np.int64)
             if temp_frozen[ci]:
                 q |= int(Quality.STALE)
             quality.append(q)

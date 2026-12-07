@@ -83,36 +83,65 @@ class DegradationPricing:
     """What a megawatt-hour of throughput costs, and what drove the number."""
 
     usd_per_mwh: float
-    calendar_share: float
-    """Fraction of the marginal damage that is calendar rather than cycle.
+    """Marginal cost of a megawatt-hour of throughput.
 
-    Worth reading before acting on the price. Calendar damage accrues
-    whether or not the battery cycles, so it is **not** avoidable by
-    cycling less and does not belong in a marginal throughput cost at all.
-    Where this share is high, most of the quoted cost is sunk and treating
-    it as marginal will under-dispatch the asset.
+    Already net of calendar fade, and that is worth being precise about
+    because it is easy to discount twice. The number is
+    :math:`\\partial Q_{\\text{total}} / \\partial A_h`, and since
+    :math:`Q_{\\text{total}} = \\sqrt{Q_{\\text{cal}}^2 + Q_{\\text{cyc}}^2}`
+    the derivative carries a factor :math:`Q_{\\text{cyc}}/Q_{\\text{total}}`
+    - calendar damage does not move with throughput, so it drops out of the
+    derivative on its own. This is the economically correct ``cycle_cost``
+    for :func:`arb.dispatch.dispatch`.
+    """
+    calendar_share: float
+    """Fraction of the accumulated *damage* that is calendar rather than cycle.
+
+    A diagnostic, not a discount. Calendar damage accrues whether or not the
+    battery cycles, so it is already absent from :attr:`usd_per_mwh`;
+    multiplying by ``1 - calendar_share`` on top of that removes it a second
+    time and under-prices throughput by a factor of
+    :math:`Q_{\\text{cyc}}^2/Q_{\\text{total}}^2`. What the share is good for
+    is reading how much of the asset's life is being consumed by ageing that
+    no dispatch decision can influence.
     """
     temperature_c: float
     soc_mean: float
     depth_of_discharge: float
     c_rate: float
     replacement_cost_usd_per_mwh: float
+    fully_allocated_usd_per_mwh: float = float("nan")
+    """Replacement cost spread over the horizon's throughput, calendar fade
+    included.
+
+    An *average* cost rather than a marginal one: total life consumed divided
+    by total energy moved. This is the common industry construction - amortize
+    the pack over its warranted throughput - and it is the figure
+    ``use_avoidable_only=False`` selects in
+    :func:`closed_loop_dispatch`. Because square-root fade is concave in
+    throughput it is always at least twice the marginal cost, so charging it
+    against a marginal decision systematically under-dispatches the asset.
+    """
 
     @property
     def avoidable_usd_per_mwh(self) -> float:
         """The part a dispatch decision can actually avoid.
 
-        The cycle-driven share. This, not :attr:`usd_per_mwh`, is the
-        economically correct ``cycle_cost`` for a marginal decision.
+        Identical to :attr:`usd_per_mwh`, which is already a marginal
+        derivative and therefore already excludes calendar fade. Kept as a
+        name because "avoidable" is what the number means, and because the
+        distinction that matters is against
+        :attr:`fully_allocated_usd_per_mwh`, not against the total damage.
         """
-        return self.usd_per_mwh * (1.0 - self.calendar_share)
+        return self.usd_per_mwh
 
     def summary(self) -> str:
         return (
-            f"{self.usd_per_mwh:.2f} USD/MWh at {self.temperature_c:.0f} C, "
+            f"{self.usd_per_mwh:.2f} USD/MWh marginal at {self.temperature_c:.0f} C, "
             f"{100 * self.soc_mean:.0f}% SOC, {100 * self.depth_of_discharge:.0f}% depth, "
-            f"{self.c_rate:.2f} C; {100 * self.calendar_share:.0f}% of it calendar and "
-            f"therefore unavoidable, leaving {self.avoidable_usd_per_mwh:.2f} marginal"
+            f"{self.c_rate:.2f} C; {100 * self.calendar_share:.0f}% of the damage is calendar "
+            f"and therefore unavoidable, already excluded here. Fully allocated "
+            f"{self.fully_allocated_usd_per_mwh:.2f}."
         )
 
 
@@ -158,11 +187,20 @@ def marginal_degradation_cost(
         contractual threshold; 0.80 is a common operational one, and which
         you choose moves the cost by around 40%.
 
+    Because the derivative is taken through
+    :math:`Q = \sqrt{Q_{\text{cal}}^2 + Q_{\text{cyc}}^2}`, calendar fade
+    falls out of it without having to be subtracted: it does not vary with
+    throughput, so it contributes nothing to
+    :math:`\partial Q/\partial A_h` beyond the
+    :math:`Q_{\text{cyc}}/Q` factor it already imposes. Discounting the
+    result by the calendar share *again* is the easy mistake here, and it
+    under-prices throughput several-fold.
+
     Returns
     -------
     DegradationPricing
-        Including the split between avoidable and unavoidable damage, which
-        is the part most implementations get wrong.
+        The marginal cost, the fully-allocated average cost beside it, and
+        the damage split as a diagnostic.
     """
     if replacement_cost_usd_per_kwh <= 0:
         raise ValueError("replacement_cost_usd_per_kwh must be positive")
@@ -213,6 +251,11 @@ def marginal_degradation_cost(
     cyc = float(projection.cycle_fade[-1])
     share = cal**2 / (cal**2 + cyc**2) if (cal or cyc) else 0.0
 
+    # The average-cost counterpart: all the life consumed over the horizon,
+    # calendar included, spread over all the energy moved.
+    total_mwh = cycles_per_day * energy_per_cycle_mwh * horizon_years * 365.25
+    fully_allocated = base * replacement_total / total_mwh if total_mwh > 0 else float("nan")
+
     return DegradationPricing(
         usd_per_mwh=float(usd_per_mwh),
         calendar_share=float(share),
@@ -221,6 +264,7 @@ def marginal_degradation_cost(
         depth_of_discharge=depth_of_discharge,
         c_rate=float(c_rate),
         replacement_cost_usd_per_mwh=replacement_cost_usd_per_kwh * 1e3,
+        fully_allocated_usd_per_mwh=float(fully_allocated),
     )
 
 
@@ -275,6 +319,34 @@ def derated_spec(
     )
 
 
+def _representative_depth(soc_series: np.ndarray) -> float:
+    """Energy-weighted mean cycle depth of a state-of-charge path.
+
+    The fade model takes one representative depth, and the obvious candidate
+    - the peak-to-trough range of the whole path - is only right when the
+    window holds exactly one cycle. Over a week of two-cycle days it reports
+    the single widest excursion and charges every cycle at that depth, which
+    on a square-root-in-depth law overstates the cost.
+
+    Rainflow counting gives the actual depth distribution instead, and the
+    cycles are weighted by the energy each moves - :math:`\\sum c d^2 /
+    \\sum c d` - because energy moved is what ``cycle_fade`` multiplies
+    against.
+    """
+    if soc_series.size < 2:
+        return 0.8
+    try:
+        from arb.degradation import rainflow_cycles
+    except ImportError:  # pragma: no cover - arb is present wherever this runs
+        return float(np.ptp(soc_series))
+
+    cycles = rainflow_cycles(soc_series)
+    energy = sum(c.count * c.depth for c in cycles)
+    if energy <= 0:
+        return float(np.ptp(soc_series))
+    return sum(c.count * c.depth**2 for c in cycles) / energy
+
+
 @dataclass(frozen=True)
 class LoopResult:
     """The fixed point, and the path taken to it."""
@@ -324,12 +396,14 @@ def closed_loop_dispatch(
     Parameters
     ----------
     use_avoidable_only:
-        Charge only the cycle-driven share of damage, excluding calendar
-        fade. Calendar ageing happens whether or not the asset cycles, so
-        including it in a *marginal* cost suppresses dispatch that was free.
-        Setting this ``False`` reproduces the common industry practice, and
-        the difference between the two is usually large enough to change the
-        schedule.
+        Charge the marginal cost of throughput, which excludes calendar fade
+        because calendar ageing happens whether or not the asset cycles.
+        Setting this ``False`` charges
+        :attr:`DegradationPricing.fully_allocated_usd_per_mwh` instead - the
+        replacement cost amortized over the horizon's throughput, calendar
+        fade included - which reproduces the common industry practice.
+        Concave fade makes the allocated figure at least twice the marginal
+        one, so the choice is usually large enough to change the schedule.
 
     Returns
     -------
@@ -358,8 +432,7 @@ def closed_loop_dispatch(
         cycles_per_day = efc / max(hours / 24.0, 1e-9)
 
         soc_series = result.soc_mwh / spec.energy_mwh
-        depth = float(np.ptp(soc_series)) if soc_series.size else 0.8
-        depth = float(np.clip(depth, 0.05, 1.0))
+        depth = float(np.clip(_representative_depth(soc_series), 0.05, 1.0))
 
         pricing = marginal_degradation_cost(
             model,
@@ -370,7 +443,11 @@ def closed_loop_dispatch(
             depth_of_discharge=depth,
             cycles_per_day=max(cycles_per_day, 1e-3),
         )
-        proposed = pricing.avoidable_usd_per_mwh if use_avoidable_only else pricing.usd_per_mwh
+        proposed = (
+            pricing.avoidable_usd_per_mwh
+            if use_avoidable_only
+            else pricing.fully_allocated_usd_per_mwh
+        )
         history.append(
             {
                 "iteration": float(iteration),

@@ -224,17 +224,27 @@ class OCVCurve:
 # ----------------------------------------------------------------------
 # Chemistry curves
 # ----------------------------------------------------------------------
-def _curve(points: list[tuple[float, float]], n: int = 201) -> tuple[np.ndarray, np.ndarray]:
+def _curve(points: list[tuple[float, float]], n: int = 401) -> tuple[np.ndarray, np.ndarray]:
     """Densify a sparse set of (soc, voltage) anchors onto a regular grid.
 
-    Linear between anchors. The anchors are placed where the curve bends, so
-    linear interpolation between them reproduces the shape to a few
-    millivolts - well inside the cell-to-cell spread any real pack shows.
+    Shape-preserving cubic (PCHIP) rather than linear. The choice matters for
+    more than looks: linear interpolation makes the *derivative* piecewise
+    constant, and :meth:`OCVCurve.dvdz` - which decides how much a voltage
+    reading says about state of charge - then comes out as a staircase with
+    jumps at the anchors. Those jumps are an artifact of the interpolation,
+    not a property of the cell.
+
+    PCHIP is the right cubic here because it preserves monotonicity. An
+    ordinary spline overshoots near the knees and would produce a
+    non-monotonic OCV curve, which :class:`OCVCurve` rejects outright and
+    which would make the inverse multi-valued.
     """
-    z_anchor = np.array([p[0] for p in points], dtype=float)
-    v_anchor = np.array([p[1] for p in points], dtype=float)
+    from scipy.interpolate import PchipInterpolator
+
+    z_anchor = np.array([q[0] for q in points], dtype=float)
+    v_anchor = np.array([q[1] for q in points], dtype=float)
     z = np.linspace(0.0, 1.0, n)
-    return z, np.interp(z, z_anchor, v_anchor)
+    return z, PchipInterpolator(z_anchor, v_anchor)(z)
 
 
 def lfp_ocv(hysteresis_v: float = 0.018) -> OCVCurve:

@@ -68,6 +68,17 @@ __all__ = ["ECMParameters", "TheveninECM", "identify_from_pulse", "PulseIdentifi
 GAS_CONSTANT = 8.314462618
 """J/(mol K)."""
 
+FASTEST_PLAUSIBLE_TAU_S = 0.3
+"""Shortest charge-transfer time constant worth expecting in a large cell.
+
+Used only to decide whether a *flat* relaxation tail is evidence or an
+artifact. In large-format lithium cells the charge-transfer time constant runs
+from a few hundred milliseconds upward. Sampled well below that, a flat tail
+really does mean there is no RC branch to resolve. Sampled above it, a flat
+tail means only that the response finished before the next sample arrived -
+which is the sampling-limited case, not the pure-ohmic one.
+"""
+
 
 @dataclass(frozen=True)
 class ECMParameters:
@@ -348,6 +359,9 @@ class PulseIdentification:
     sample_interval_s: float
     step_current_a: float
     residual_mv: float
+    """RMS fit residual, in millivolts. Above a few millivolts means the
+    single-RC form does not describe this pulse - usually because the step
+    was not clean, or because a second, slower process is active."""
     r_total_ohm: float = float("nan")
     """``r0 + r1``: the sum, which is what a coarse archive can actually
     measure.
@@ -365,10 +379,6 @@ class PulseIdentification:
     ``r0_ohm`` is 55% high. Trend the sum; report the split only when
     :attr:`r0_is_sampling_limited` is false.
     """
-
-    """RMS fit residual, in millivolts. Above a few millivolts means the
-    single-RC form does not describe this pulse - usually because the step
-    was not clean, or because a second, slower process is active."""
 
     def summary(self) -> str:
         caveat = " (sampling-limited: trend r_total instead)" if self.r0_is_sampling_limited else ""
@@ -496,14 +506,20 @@ def identify_from_pulse(
     mag = sign * amp
     usable = mag > 1e-6
     if usable.sum() < 4:
-        # No measurable relaxation: the step is pure ohmic as far as this
-        # data can tell, which is itself a finding.
+        # No measurable relaxation. Two very different situations produce this
+        # and they must not be reported the same way. Sampled fast relative to
+        # any plausible charge-transfer time constant, a flat tail means there
+        # is no RC branch, and r0 is a clean measurement. Sampled slowly, it
+        # means the relaxation completed between two samples - so the voltage
+        # jump already contains all of it, r0 is really r0 + r1, and nothing
+        # in this window can separate them. The second case is the maximally
+        # sampling-limited one, and must be flagged as such.
         return PulseIdentification(
             r0_ohm=r0,
             r1_ohm=float("nan"),
             c1_farad=float("nan"),
             tau1_s=float("nan"),
-            r0_is_sampling_limited=False,
+            r0_is_sampling_limited=bool(dt > 0.2 * FASTEST_PLAUSIBLE_TAU_S),
             r0_upper_bound_ohm=r0,
             sample_interval_s=dt,
             step_current_a=step,

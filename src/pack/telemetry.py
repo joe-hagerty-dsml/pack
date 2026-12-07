@@ -561,7 +561,18 @@ class TelemetryFrame:
         if self.n_samples < 2:
             raise ValueError("resampling needs at least two samples")
 
-        grid = np.arange(self.time_s[0], self.time_s[-1] + 1e-9, period_s)
+        # Build the grid from a step count off the start, not by walking
+        # np.arange across absolute timestamps. SCADA time is seconds since
+        # the epoch, where the float64 spacing is around 2e-7 s, so an
+        # absolute endpoint guard of 1e-9 is not representable and vanishes:
+        # the previous form returned ten samples for a ten-second window at
+        # epoch scale and eleven for the same window based at zero. Whether
+        # the last sample survived depended on the time origin rather than on
+        # the data. The tolerance here is on the step *count*, so it is
+        # scale-free.
+        span = float(self.time_s[-1] - self.time_s[0])
+        steps = int(np.floor(span / period_s + 1e-9)) + 1
+        grid = self.time_s[0] + np.arange(steps) * period_s
         out = np.empty((grid.size, self.n_channels))
         qual = np.zeros((grid.size, self.n_channels), dtype=np.int64)
 

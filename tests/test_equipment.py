@@ -141,11 +141,34 @@ def test_energy_weighting_exposes_the_oversizing_penalty():
 
 
 def test_duty_profile_changes_the_selection():
+    """Two duties, same site rating, different right answer.
+
+    A unit chosen on a single operating point - or worse, on the headline CEC
+    figure - is the largest adequate one, which is correct for full-power
+    arbitrage and costs several points on a low-load regulation duty where
+    fixed self-consumption dominates.
+    """
     db = default_database()
-    rng = np.random.default_rng(1)
-    arbitrage = np.where(rng.random(4000) < 0.3, 1.8e6, 0.0)
-    chosen = db.best_for(1850, headroom=1.0, duty_profile_w=arbitrage)
-    assert chosen.paco_w >= 1.85e6
+    rng = np.random.default_rng(0)
+    regulation = 1.85e6 * rng.uniform(0.0, 0.12, 4000)
+    arbitrage = np.where(rng.random(4000) < 0.5, 1.8e6, -1.8e6)
+
+    for_regulation = db.best_for(1850, headroom=1.0, duty_profile_w=regulation)
+    for_arbitrage = db.best_for(1850, headroom=1.0, duty_profile_w=arbitrage)
+    at_a_point = db.best_for(1850, headroom=1.0)
+
+    assert for_regulation.name != for_arbitrage.name, "the duty should decide"
+    assert for_regulation.paco_w < for_arbitrage.paco_w
+    for chosen in (for_regulation, for_arbitrage, at_a_point):
+        assert chosen.paco_w >= 1.85e6
+
+    # Choosing without a duty profile picks the arbitrage answer, and on
+    # regulation duty that choice is expensive.
+    assert at_a_point.name == for_arbitrage.name
+    penalty = db.energy_weighted_efficiency(
+        for_regulation, regulation
+    ) - db.energy_weighted_efficiency(at_a_point, regulation)
+    assert penalty > 0.05, "the point-based choice should cost multiple points here"
 
 
 def test_round_trip_through_json(tmp_path):

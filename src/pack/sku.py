@@ -271,8 +271,8 @@ class BatterySKU:
     rated_power_mw, rated_energy_mwh:
         Nameplate AC ratings at the point of connection, beginning of life.
         Note these are **AC** and the cell stack is DC - the difference is the
-        PCS and the auxiliary load, which is what
-        :mod:`pack.physics.efficiency` exists to account for.
+        PCS and the auxiliary load, accounted for by
+        :class:`pack.equipment.SandiaPCS` and :attr:`aux_load_kw`.
     thermal:
         How the enclosure rejects heat.
     aux_load_kw_per_mwh:
@@ -356,18 +356,23 @@ class BatterySKU:
     def cell_current_at_rated_a(self) -> float:
         """Per-cell current at nameplate power, the number that sets heating.
 
-        Divides stack current by the parallel count, which is the step most
-        often skipped. Heat generation goes as :math:`I^2 R` *per cell*, so a
-        design with more parallel strings runs cooler at the same system
-        power.
+        Two divisions, and both are routinely skipped. Racks sit in *parallel*
+        on the DC bus, so the bus voltage is one rack's series stack and the
+        site current divides between the racks; within a rack it divides again
+        between the parallel cell strings. Heat generation goes as
+        :math:`I^2 R` *per cell*, so getting either factor wrong is squared in
+        the implied heating.
+
+        >>> t = get_sku("generic_lfp_20ft").topology
+        >>> (t.total_racks, t.cells_parallel_per_module)
+        (10, 1)
         """
-        stack_v = (
-            self.topology.cells_series_per_rack * self.cell.nominal_v * self.topology.total_racks
-        )
-        if stack_v <= 0:  # pragma: no cover - guarded by Topology validation
+        bus_v = self.topology.cells_series_per_rack * self.cell.nominal_v
+        if bus_v <= 0:  # pragma: no cover - guarded by Topology validation
             raise ValueError("degenerate topology")
-        total_current = self.rated_power_mw * 1e6 / stack_v
-        return total_current * self.topology.total_racks / self.topology.cells_parallel_per_module
+        site_current = self.rated_power_mw * 1e6 / bus_v
+        rack_current = site_current / self.topology.total_racks
+        return rack_current / self.topology.cells_parallel_per_module
 
     @property
     def aux_load_kw(self) -> float:

@@ -35,10 +35,12 @@ range the functional form can be trusted in.
 **Why the two must be added in the square-root domain, not the linear one.**
 Both mechanisms consume the same finite stock of cyclable lithium, so their
 *damage* adds, not their fade. Adding the fades directly double-counts the
-overlap and overstates total degradation - by 10-15% over a ten-year
+overlap and overstates total degradation - by about **41%** over a ten-year
 projection at grid duty, which is the difference between passing and failing
-a capacity guarantee on paper. :func:`combine_fade` does it correctly, and
-the test suite pins the identity.
+a capacity guarantee on paper. The figure is that large precisely because at
+grid duty the two mechanisms come out close to equal in magnitude, which is
+where the quadrature and linear sums differ most. :func:`combine_fade` does
+it correctly, and the test suite pins both the identity and the 41%.
 
 .. warning::
    The coefficients here are representative of the chemistry class, not of
@@ -106,9 +108,13 @@ def calendar_fade(
     days:
         Elapsed time at the given conditions.
     temperature_c, soc:
-        Storage conditions. Both matter a great deal: the Arrhenius term
-        roughly doubles the rate per 10 K, and holding at 90% rather than
-        50% state of charge adds roughly another 40%.
+        Storage conditions. Both matter, though not equally under this
+        parameterization: the Arrhenius term roughly doubles the rate per
+        10 K, while holding at 90% rather than 50% state of charge adds
+        about 20% at the default ``soc_exponent`` of 0.55. Published
+        estimates of the state-of-charge sensitivity vary widely and a
+        linear-in-``(0.5 + z)`` form - ``soc_exponent=1.0``, which gives the
+        40% often quoted - is equally defensible. Fit it.
     k:
         Rate constant, fade fraction at the reference condition after one
         day to the ``time_exponent`` power. Fit it.
@@ -183,8 +189,15 @@ def combine_fade(calendar: np.ndarray | float, cycle: np.ndarray | float) -> np.
     .. math:: Q_{\text{total}} = \sqrt{Q_{\text{cal}}^2 + Q_{\text{cyc}}^2}
 
     Adding the fades linearly instead overstates the total whenever both are
-    appreciable - by 15% when they are equal, which at grid duty they roughly
-    are.
+    appreciable, and the overstatement is largest exactly where grid duty
+    puts them: equal fades give :math:`2x` against :math:`x\sqrt2`, which is
+    **41%** high. The error falls away only when one mechanism dominates - a
+    six-to-one split is still 15% high.
+
+    >>> round(float(combine_fade(0.1, 0.1)), 6)
+    0.141421
+    >>> round((0.1 + 0.1) / float(combine_fade(0.1, 0.1)) - 1, 3)
+    0.414
     """
     cal = np.asarray(calendar, dtype=float)
     cyc = np.asarray(cycle, dtype=float)
@@ -200,21 +213,30 @@ class DegradationProjection:
     calendar_fade: np.ndarray
     cycle_fade: np.ndarray
     extrapolated_beyond_fit: bool = False
+    split_identifiable: bool | None = None
+    """Carried through from the model. ``False`` means the calendar/cycle
+    split shown is the prior rather than a measurement."""
 
     def years_to(self, threshold: float = 0.80) -> float:
         """Years until capacity first falls below ``threshold``.
 
-        Returns ``inf`` when the projection never reaches it, which is a
-        more useful answer than the extrapolated one.
+        Linearly interpolated between the two bracketing grid points rather
+        than snapped to the first one below, so the answer does not depend on
+        how coarsely ``days`` was sampled. Returns ``inf`` when the
+        projection never reaches the threshold, which is a more useful answer
+        than the extrapolated one.
         """
         below = np.flatnonzero(self.capacity_fraction < threshold)
         if below.size == 0:
             return float("inf")
-        return float(self.days[below[0]] / 365.25)
-
-    split_identifiable: bool | None = None
-    """Carried through from the model. ``False`` means the calendar/cycle
-    split shown is the prior rather than a measurement."""
+        i = int(below[0])
+        if i == 0:
+            return float(self.days[0] / 365.25)
+        q0, q1 = float(self.capacity_fraction[i - 1]), float(self.capacity_fraction[i])
+        t0, t1 = float(self.days[i - 1]), float(self.days[i])
+        if q0 == q1:  # pragma: no cover - a flat step cannot straddle the threshold
+            return float(t1 / 365.25)
+        return float((t0 + (t1 - t0) * (q0 - threshold) / (q0 - q1)) / 365.25)
 
     def summary(self) -> str:
         end = self.capacity_fraction[-1]
