@@ -33,7 +33,7 @@ it beautifully from laboratory data and cannot be fitted to a SCADA archive
 at all.
 
 **What a one-second archive can and cannot see.** This matters more than any
-modelling choice. The ohmic step settles in microseconds, so at a one-second
+modeling choice. The ohmic step settles in microseconds, so at a one-second
 cadence it is already complete at the first post-step sample - but so is a
 large part of the charge-transfer response, whose time constant is often
 under a second. An :math:`R_0` identified from one-second data is therefore
@@ -87,7 +87,7 @@ class ECMParameters:
     Resistance is not a constant. It roughly doubles between 25 C and 0 C and
     rises again at low state of charge, so a monitoring system that compares
     a January resistance against a July baseline will find degradation that
-    is not there. Both dependences are modelled here so that
+    is not there. Both dependences are modeled here so that
     :meth:`resistance` can normalize a measurement to reference conditions
     before it is trended.
 
@@ -214,7 +214,7 @@ class TheveninECM:
     moved.
 
     Hysteresis is a *state*, not a function of current direction, and the
-    distinction is not academic. Modelling it as an instantaneous switch
+    distinction is not academic. Modeling it as an instantaneous switch
     makes every current step carry a voltage jump equal to the full
     hysteresis width, which is indistinguishable from an ohmic drop in a
     single measurement - on LFP at 0.5 C that artifact is 18 mV against a
@@ -449,7 +449,7 @@ def identify_from_pulse(
     Reporting the contaminated estimate as ohmic resistance is the single
     most common way a monitoring platform manufactures degradation: the
     contamination grows as the cell cools and :math:`\tau_1` shortens, so the
-    artifact has a seasonal shape that looks exactly like ageing.
+    artifact has a seasonal shape that looks exactly like aging.
     """
     t = np.asarray(time_s, dtype=float).ravel()
     v = np.asarray(voltage_v, dtype=float).ravel()

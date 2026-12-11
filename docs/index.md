@@ -7,7 +7,7 @@ energy storage, built on SCADA telemetry and real system topology.**
 |---|---|
 | [Getting started](getting-started.md) | Install, load a SKU, simulate a site, read a fault |
 | [User guide](user-guide.md) | Every public API, and the parts that are easy to misuse |
-| [Physical reference](theory.md) | The electrochemistry, thermal and ageing models, with citations and measured results |
+| [Physical reference](theory.md) | The electrochemistry, thermal and aging models, with citations and measured results |
 | [User acceptance tests](uat.md) | Scenarios traced to automated tests |
 | [Development lifecycle](sdlc.md) | Branching, verification, release policy |
 | [Roadmap](ROADMAP.md) | What is planned, and what is deliberately not |
@@ -46,7 +46,7 @@ If you are **integrating with a dispatch optimizer**, go straight to
   repository - `docs/figures/make_figures.py` or the test suite. None are
   quoted from memory, and the figures regenerate byte-for-byte under a CI
   gate.
-- **Datasheet figures are labelled as such.** The SKU catalog carries a
+- **Datasheet figures are labeled as such.** The SKU catalog carries a
   provenance field, and `with_commissioned()` marks measured values, so a
   report can never silently present a marketing number as a measurement.
 - **Caveats sit next to the result they qualify.** Where a method works, the

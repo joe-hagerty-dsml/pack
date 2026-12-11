@@ -268,7 +268,7 @@ times larger and belongs in a pro forma, not in an optimizer.
 | Pulse fit reports a multi-second time constant | OCV drift during the hold read as relaxation | Pass `ocv` and `capacity_ah` to `identify_from_pulse` |
 | Cell cools on discharge | Reversible heat term has the wrong sign | It is $-IT\,\partial U/\partial T$ with current positive on discharge |
 | Round-trip efficiency above 100% | Window ended at a different state of charge | Close the window; the method returns `nan` rather than a plausible number |
-| "97% of ageing is calendar" from one site | The split is not identifiable at constant duty | Check `split_identifiable`; pass the temperature history |
+| "97% of aging is calendar" from one site | The split is not identifiable at constant duty | Check `split_identifiable`; pass the temperature history |
 | Converter picked is twice the size needed | Ranked on headline efficiency | Pass `duty_profile_w` to `best_for` |
 | Dispatch under-commits a healthy asset | Fully allocated cost used as `cycle_cost` | Use `usd_per_mwh`, which is already marginal |
 | `ValueError` on `BatterySKU` about DC energy | Nameplate quoted DC, or wrong cell count | Check the as-built topology |

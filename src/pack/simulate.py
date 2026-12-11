@@ -17,7 +17,7 @@ What it models, in the order the physics runs each step:
 2. **Current sharing.** Cells in series carry the same current; parallel
    strings do not. Racks sharing a DC bus divide current by conductance, so
    a rack with elevated resistance takes less current, ages more slowly, and
-   drifts in state of charge relative to its neighbours - a real and
+   drifts in state of charge relative to its neighbors - a real and
    frequently misdiagnosed effect.
 3. **Conversion.** The Sandia PCS model maps the AC setpoint to DC, with
    auxiliary load and self-consumption, so round-trip efficiency emerges
@@ -25,7 +25,7 @@ What it models, in the order the physics runs each step:
 4. **Thermal.** Bernardi heat generation per cell into a lumped node with a
    position-dependent coolant coupling, so a rack has a temperature gradient
    along the coolant path like a real one.
-5. **Ageing.** Capacity fade and resistance rise accumulate per cell from
+5. **Aging.** Capacity fade and resistance rise accumulate per cell from
    its own temperature and throughput history, so cells at the hot end of a
    rack genuinely age faster.
 6. **Instrumentation.** Quantization, noise, deadband reporting, sensor
@@ -92,7 +92,7 @@ class FaultKind(StrEnum):
     CELL_RESISTANCE_GROWTH = "cell_resistance_growth"
     """A cell's ohmic resistance rises. Weld fatigue, terminal corrosion,
     electrolyte depletion. Shows as a voltage that sags further under load
-    than its neighbours, and as local heating."""
+    than its neighbors, and as local heating."""
 
     CELL_CAPACITY_FADE = "cell_capacity_fade"
     """A cell ages faster than the pack. Shows as state-of-charge divergence
@@ -413,7 +413,7 @@ class SiteSimulator:
         Temperature rise from the first to the last module along the coolant
         path at full heat load. Real liquid-cooled racks run 3-6 K end to
         end; air-cooled run considerably more. This is what makes position
-        in the rack a predictor of ageing.
+        in the rack a predictor of aging.
     seed:
         Reproducibility.
 
@@ -527,7 +527,7 @@ class SiteSimulator:
             discharge**, matching the SCADA convention throughout.
         dt_s:
             Step. One to sixty seconds for diagnostics, 900-3600 s for
-            ageing studies.
+            aging studies.
         ambient_c:
             Scalar or per-step ambient temperature.
         soc0:
@@ -693,7 +693,7 @@ class SiteSimulator:
             temp = equilibrium + (temp - equilibrium) * np.exp(-dt_s * ua / thermal_cap)
             t_hist[k] = temp
 
-            # ---- ageing --------------------------------------------------
+            # ---- aging --------------------------------------------------
             #
             # Both damage terms accumulate; neither is recomputed from the
             # conditions of the moment. For throughput that is obvious. For

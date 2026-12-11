@@ -165,8 +165,8 @@ def test_manufacturing_spread_produces_real_imbalance():
 
 
 def test_cells_at_the_hot_end_of_a_rack_run_hotter():
-    """Position along the coolant path is a predictor of ageing, which is
-    why the gradient is modelled rather than averaged away."""
+    """Position along the coolant path is a predictor of aging, which is
+    why the gradient is modeled rather than averaged away."""
     s = sim()
     r = s.run(profile(), dt_s=60.0, ambient_c=30.0, soc0=0.5)
     per_rack = s.sku.topology.cells_per_rack

@@ -53,7 +53,7 @@ sampling cadence the identified total stays within 1.6% of truth while R₀
 alone drifts from +5% to +69%, because the first post-step sample has already
 absorbed most of the RC response. The contamination grows as the cell cools
 and the time constant shortens, so the artifact has a seasonal shape that
-looks exactly like ageing. Trend the sum.
+looks exactly like aging. Trend the sum.
 
 **Reversible heat is the dominant term at low C-rate, and it changes sign.**
 At 0.2 C the entropic term is about 3× the I²R term on the catalog LFP cell,
@@ -100,7 +100,7 @@ for.
 
 A dispatch optimizer assumes a nameplate battery and a flat degradation
 charge. A monitoring platform measures a battery that is three years old and
-ageing at a rate that depends on the decisions the optimizer is making. Each
+aging at a rate that depends on the decisions the optimizer is making. Each
 solves its half correctly and the pair is wrong.
 
 ```python
@@ -149,7 +149,7 @@ times larger** — 2.9× at 10 °C and 7.5× at 40 °C. Charging it against a
 marginal decision systematically under-dispatches the asset.
 
 `DegradationPricing` reports both, and `calendar_share` beside them as a
-diagnostic — how much of the asset's life is being consumed by ageing no
+diagnostic — how much of the asset's life is being consumed by aging no
 dispatch decision can influence.
 
 ## Install

@@ -11,7 +11,7 @@ the two.
 :mod:`pack.sku`                battery products and their series-parallel structure
 :mod:`pack.telemetry`          the signal contract: units, quality, deadbands
 :mod:`pack.equipment`          a component database in the style of SAM's CEC libraries
-:mod:`pack.physics`            open-circuit voltage, equivalent circuit, thermal, ageing
+:mod:`pack.physics`            open-circuit voltage, equivalent circuit, thermal, aging
 :mod:`pack.simulate`           a site simulator with injectable faults
 :mod:`pack.dispatch`           coupling asset health to how the asset is dispatched
 =============================  ==================================================

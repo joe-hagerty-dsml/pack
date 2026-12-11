@@ -21,7 +21,7 @@ This module provides the same three things for storage:
    bundled entries are a starting point rather than a ceiling.
 
 **On the bundled entries.** They are representative parts of their class,
-not transcriptions of specific commercial products, and they are labelled
+not transcriptions of specific commercial products, and they are labeled
 ``representative`` so nothing downstream can mistake them for measured
 coefficients. Grid-scale PCS vendors largely do not publish Sandia
 coefficients - the CEC listings skew to PV inverters below a few hundred
@@ -458,7 +458,7 @@ _PCS_FILE = _DATA_DIR / "pcs_library.json"
 class EquipmentDatabase:
     """A queryable library of power conversion systems.
 
-    Modelled on how SAM consumes the CEC libraries: a flat registry keyed by
+    Modeled on how SAM consumes the CEC libraries: a flat registry keyed by
     a unique name, filterable by rating, and loadable from the distributed
     file rather than hard-coded.
     """
@@ -637,7 +637,7 @@ class EquipmentDatabase:
         smallest adequate unit**, and should not be expected to: the Sandia
         curve peaks near half load, so a half-loaded large converter can
         genuinely beat a nearly-full small one on efficiency alone. Capital
-        cost, which would settle the question, is not modelled here.
+        cost, which would settle the question, is not modeled here.
 
         ``headroom`` is the spare capacity required above the duty point.
         1.1 is normal practice: it keeps the converter off its rating, where

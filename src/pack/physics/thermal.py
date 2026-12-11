@@ -4,7 +4,7 @@ Two reasons a monitoring platform needs a thermal model rather than just a
 temperature reading.
 
 **Degradation is exponential in temperature.** Calendar fade roughly doubles
-for every 10 K, so a rack running 8 K hotter than its neighbours is ageing at
+for every 10 K, so a rack running 8 K hotter than its neighbors is aging at
 nearly twice the rate, and the difference between a well-mixed and a poorly
 mixed enclosure shows up as a 2:1 spread in end-of-warranty capacity. The
 temperature *field*, not the mean, is the quantity that matters.

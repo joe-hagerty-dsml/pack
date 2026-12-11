@@ -45,7 +45,7 @@ it correctly, and the test suite pins both the identity and the 41%.
 .. warning::
    The coefficients here are representative of the chemistry class, not of
    any particular cell. A degradation model that has not been fitted to the
-   cell in question predicts the *shape* of ageing and not its rate. Fit
+   cell in question predicts the *shape* of aging and not its rate. Fit
    ``k_calendar`` and ``k_cycle`` to your own reference performance tests
    before putting a number in front of anyone; :meth:`DegradationModel.fit`
    does that from a capacity history.
@@ -101,7 +101,7 @@ def calendar_fade(
     soc_exponent: float = 0.55,
     time_exponent: float = 0.5,
 ) -> np.ndarray:
-    r"""Fractional capacity lost to calendar ageing.
+    r"""Fractional capacity lost to calendar aging.
 
     Parameters
     ----------
@@ -362,7 +362,7 @@ class DegradationModel:
     def knee_warning(self, capacity_fraction: float) -> str | None:
         """Whether the projection has run past where the form is trustworthy.
 
-        Square-root models describe the first phase of ageing well and do not
+        Square-root models describe the first phase of aging well and do not
         describe the knee - the point, usually below 80% capacity, where a
         mechanism change (lithium plating, electrolyte depletion, sharp
         contact loss) makes fade accelerate. Projecting a square root through
@@ -403,7 +403,7 @@ class DegradationModel:
         them - attempting it produces a model that reproduces the history
         perfectly and extrapolates nonsense. Separating those requires
         cells aged at several temperatures and depths, which is a laboratory
-        programme rather than a monitoring task.
+        program rather than a monitoring task.
 
         **Pass the temperature history, not its mean.** ``temperature_c``
         and ``soc_mean`` accept arrays aligned with ``days``, and supplying
@@ -462,7 +462,7 @@ class DegradationModel:
         # to scale and the split is not identifiable at any noise level. A
         # least-squares solve does not fail on this; it returns an arbitrary
         # point on the ridge, which is how a monitoring platform ends up
-        # reporting that 97% of ageing is calendar when the data says nothing
+        # reporting that 97% of aging is calendar when the data says nothing
         # of the kind.
         #
         # What breaks the collinearity is condition variation. The two

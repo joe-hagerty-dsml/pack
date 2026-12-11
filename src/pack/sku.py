@@ -79,7 +79,7 @@ class Chemistry(StrEnum):
     density, expensive. Appears in high-cycle frequency-regulation duty."""
 
     NCA = "NCA"
-    """Nickel cobalt aluminium. Rare in grid storage; included because some
+    """Nickel cobalt aluminum. Rare in grid storage; included because some
     early repurposed-automotive installations use it."""
 
 

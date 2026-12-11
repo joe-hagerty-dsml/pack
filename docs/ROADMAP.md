@@ -46,10 +46,10 @@
   from laboratory data and cannot be fitted to a SCADA archive at all. The
   quantity predictive maintenance needs is the *growth* of resistance over
   months, which a single-state Thevenin model gets from ordinary dispatch.
-- **Thermal runaway propagation.** Modelling it implies a detector for it,
+- **Thermal runaway propagation.** Modeling it implies a detector for it,
   and by the time the telemetry here could see propagation the useful
   decision was hours earlier. The precursor that *is* detectable - a cell
-  self-discharging at rest - is modelled instead.
+  self-discharging at rest - is modeled instead.
 - **A default `cycle_cost`.** Throughput is not free, and a model that prices
   it at zero will find ways to exploit that, but the right number depends on
   chemistry, warranty and duty. The library derives it from the physics and

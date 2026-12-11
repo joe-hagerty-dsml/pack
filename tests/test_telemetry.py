@@ -1,4 +1,4 @@
-"""Telemetry contract tests, with the deadband question front and centre."""
+"""Telemetry contract tests, with the deadband question front and center."""
 
 import numpy as np
 import pytest

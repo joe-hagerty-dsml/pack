@@ -198,7 +198,7 @@ class OCVCurve:
 
         Returns ``(low, high)``, the widest contiguous interval where
         :meth:`dvdz` stays below ``threshold_v_per_z``. For LFP this is the
-        region where voltage-based estimation must be abandoned in favour of
+        region where voltage-based estimation must be abandoned in favor of
         coulomb counting; for NMC it is typically empty or narrow.
         """
         grad = np.abs(np.gradient(self.voltage, self.soc))

@@ -1,6 +1,6 @@
 # Physical reference
 
-The electrochemistry, thermal and ageing models behind `pack`, and the
+The electrochemistry, thermal and aging models behind `pack`, and the
 measured results that follow from them.
 
 **Sign convention throughout.** Current is **positive on discharge**, matching
@@ -46,7 +46,7 @@ The half-width is about **18 mV** — roughly a quarter of the entire plateau
 rise. *Which direction the battery last moved* shifts the implied state of
 charge more than moving a long way along the plateau does.
 
-Hysteresis is a **state**, not a function of current direction. Modelling it
+Hysteresis is a **state**, not a function of current direction. Modeling it
 as an instantaneous switch puts its full width into the first sample after
 any current step, where it is indistinguishable from an ohmic drop — on this
 cell at 0.5 C that is an 18 mV artifact against a 35 mV ohmic drop, and it
@@ -118,7 +118,7 @@ measurement.
 
 The reason this matters operationally: the contamination **grows as the cell
 cools**, because $\tau_1$ shortens. The artifact therefore has a seasonal
-shape, indistinguishable from ageing, and a platform trending $R_0$ from a
+shape, indistinguishable from aging, and a platform trending $R_0$ from a
 one-second archive will report degradation every winter.
 
 ### 2.1 Two corrections that are not optional
@@ -168,7 +168,7 @@ the model says cells cool on discharge, which is how the error was found here.
 ### 3.1 Why the temperature *field* matters, not the mean
 
 Calendar fade roughly doubles per 10 K, so a rack running 8 K hotter than its
-neighbours ages at nearly twice the rate. A measured temperature is a lagging,
+neighbors ages at nearly twice the rate. A measured temperature is a lagging,
 smoothed, sparsely sampled view: cells have thermal time constants of minutes,
 sensors sit on module cases, and there is typically one sensor per eight to
 sixteen cells. **The hottest cell is never the one being measured.**
@@ -182,7 +182,7 @@ alarm, because the control system compensates by working the chiller harder.
 
 ---
 
-## 4. Ageing, and what a capacity history can identify
+## 4. Aging, and what a capacity history can identify
 
 Two broadly separable routes, each with its own temperature dependence:
 
@@ -248,7 +248,7 @@ fade a second time and under-prices throughput by
 $Q_{\text{cyc}}^2/Q_{\text{total}}^2$. That error was in this module. It made
 the marginal cost appear to *fall* with temperature, and the resulting claim —
 that heat makes cycling cheaper at the margin — was written up as a finding
-before it was caught. The corrected behaviour is the ordinary one: cycle fade
+before it was caught. The corrected behavior is the ordinary one: cycle fade
 is itself Arrhenius, so a cycle run hot costs more.
 
 The fully allocated figure amortizes the pack over its horizon throughput,
@@ -258,12 +258,12 @@ times here. Charging it against a marginal decision systematically
 under-dispatches the asset.
 
 `calendar_share` remains worth reading, as a diagnostic rather than a
-discount: it says how much of the asset's life is being consumed by ageing
+discount: it says how much of the asset's life is being consumed by aging
 that no dispatch decision can influence.
 
 ### 4.3 Where the model stops applying
 
-Square-root laws describe the first phase of ageing and do not describe the
+Square-root laws describe the first phase of aging and do not describe the
 **knee** — the point, usually below 80% capacity, where a mechanism change
 makes fade accelerate. Projecting a square root through a knee is optimistic
 by years. `knee_warning()` says so rather than returning the number.

@@ -99,7 +99,7 @@ def test_discharge_pulls_terminal_voltage_below_open_circuit():
 
 
 def test_hysteresis_is_a_state_not_a_switch():
-    """Modelled as an instantaneous flip, hysteresis puts its full width into
+    """Modeled as an instantaneous flip, hysteresis puts its full width into
     the first sample after any current step - indistinguishable from an ohmic
     drop, and enough to inflate a pulse-identified resistance by half."""
     model = TheveninECM(ocv=lfp_ocv(), params=params(), capacity_ah=280.0)

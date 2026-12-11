@@ -122,7 +122,7 @@ can be scored on *how early* it fires, not only on whether it fires.
 `cell=0` is deliberate: one cell per module is instrumented for voltage, as
 real BMS hardware is, so a fault injected on any of the other fifty-one is
 present in the plant and absent from `result.telemetry`. That is a real limit
-on what any monitoring system can do, and it is modelled rather than
+on what any monitoring system can do, and it is modeled rather than
 assumed away.
 
 The discriminators are in [theory §6](theory.md#6-faults-and-telling-them-apart):

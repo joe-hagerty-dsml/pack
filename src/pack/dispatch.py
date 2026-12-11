@@ -4,7 +4,7 @@ A dispatch optimizer and a monitoring platform usually run in different
 systems, with different owners, and never speak. The optimizer assumes a
 nameplate battery and a flat degradation charge; the monitoring platform
 measures a battery that is three years old, down 7% on capacity, hotter at
-one end than the other, and ageing at a rate that depends on exactly the
+one end than the other, and aging at a rate that depends on exactly the
 decisions the optimizer is making. Each is solving its half correctly and
 the pair is wrong.
 
@@ -102,7 +102,7 @@ class DegradationPricing:
     multiplying by ``1 - calendar_share`` on top of that removes it a second
     time and under-prices throughput by a factor of
     :math:`Q_{\\text{cyc}}^2/Q_{\\text{total}}^2`. What the share is good for
-    is reading how much of the asset's life is being consumed by ageing that
+    is reading how much of the asset's life is being consumed by aging that
     no dispatch decision can influence.
     """
     temperature_c: float
@@ -397,7 +397,7 @@ def closed_loop_dispatch(
     ----------
     use_avoidable_only:
         Charge the marginal cost of throughput, which excludes calendar fade
-        because calendar ageing happens whether or not the asset cycles.
+        because calendar aging happens whether or not the asset cycles.
         Setting this ``False`` charges
         :attr:`DegradationPricing.fully_allocated_usd_per_mwh` instead - the
         replacement cost amortized over the horizon's throughput, calendar
